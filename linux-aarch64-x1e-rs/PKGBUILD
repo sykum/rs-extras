@@ -9,8 +9,8 @@ pkgname=(
   "${pkgbase}"
   "${pkgbase}-headers"
 )
-pkgver=7.3.6
-pkgrel=3
+pkgver=7.3.8
+pkgrel=1
 _srcname=linux-x1e-7.3 #${pkgver}
 _kernelname=${pkgbase#linux}
 _desc="AArch64 Qualcomm Snapdragon X Elite (x1e)"
@@ -37,8 +37,8 @@ options=('!strip')
 source=("https://github.com/sykum/linux/archive/refs/heads/x1e-7.3.zip"
         'config'
         'linux.preset')
-sha256sums=('1a6133f4ca69a942e681a34db43f33b135812636980b8e9cf0d71da733f65422'
-            '3b496fb219cda69615678244d5694a1c2828efcccee4b640b5b0d83647c72e67'
+sha256sums=('33eedab75654bd100ea8250942cffd0158b81867cf3015b4281741bca6f0143c'
+            'ac023ee15337aa41d0665768dd843681734816135c19203a6c43a693d60be387'
             '3ef737ce197944b3971b7b2e6553ee76d2116e26d0d86eea2690b80a3ff3ca3e')
 
 prepare() {

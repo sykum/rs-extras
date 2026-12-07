@@ -1,0 +1,17 @@
+post_install() {
+  if findmnt --fstab -uno SOURCE /boot &>/dev/null && ! mountpoint -q /boot; then
+    echo "WARNING: /boot appears to be a separate partition but is not mounted."
+  fi
+
+  if [[ -x /usr/bin/krane-kernel-flash ]]; then
+    /usr/bin/krane-kernel-flash
+  fi
+}
+
+post_upgrade() {
+  post_install
+}
+
+post_remove() {
+  rm -f boot/vmlinux.kpart
+}

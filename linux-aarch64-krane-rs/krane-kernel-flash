@@ -1,0 +1,197 @@
+#!/bin/bash
+set -euo pipefail
+
+CONF_FILE="/etc/krane-kernel.conf"
+CROS_KERN_GUID="fe3a2a5d-4f32-41a7-b725-accc3285a309"
+
+FIT_IMAGE="/boot/vmlinux.uimg"
+KPART_IMAGE="/boot/vmlinux.kpart"
+KERNEL_PART=""
+AUTO_FLASH="yes"
+CMDLINE=""
+KEYBLOCK="/usr/share/vboot/devkeys/kernel.keyblock"
+SIGNPRIVATE="/usr/share/vboot/devkeys/kernel_data_key.vbprivk"
+
+if [[ -f "$CONF_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONF_FILE"
+fi
+
+if [[ ! -f "$FIT_IMAGE" ]]; then
+  echo "ERROR: FIT image not found at $FIT_IMAGE" >&2
+  exit 1
+fi
+
+# Locate vbutil_kernel (either standalone or via futility)
+VBUTIL_CMD=()
+if command -v vbutil_kernel >/dev/null 2>&1; then
+  VBUTIL_CMD=(vbutil_kernel)
+elif command -v futility >/dev/null 2>&1; then
+  VBUTIL_CMD=(futility vbutil_kernel)
+else
+  echo "WARNING: Neither vbutil_kernel nor futility (vboot-utils) is installed." >&2
+  echo "         Skipping $KPART_IMAGE generation and kernel partition flash." >&2
+  exit 0
+fi
+
+if [[ ! -f "$KEYBLOCK" || ! -f "$SIGNPRIVATE" ]]; then
+  echo "WARNING: vboot devkeys not found ($KEYBLOCK / $SIGNPRIVATE)." >&2
+  echo "         Skipping $KPART_IMAGE generation and kernel partition flash." >&2
+  exit 0
+fi
+
+# Resolve kernel command line
+resolve_cmdline() {
+  if [[ -n "$CMDLINE" ]]; then
+    printf '%s' "$CMDLINE"
+    return
+  fi
+
+  if [[ -s /etc/kernel/cmdline ]]; then
+    # Strip comments/empty lines and collapse whitespace to a single line
+    sed -e 's/#.*//' -e '/^[[:space:]]*$/d' /etc/kernel/cmdline | tr '\n' ' ' | sed -e 's/[[:space:]]\+/ /g' -e 's/^ //; s/ $//'
+    return
+  fi
+
+  local root_partuuid=""
+  if command -v findmnt >/dev/null 2>&1; then
+    root_partuuid="$(findmnt -no PARTUUID / 2>/dev/null || true)"
+  fi
+
+  if [[ -n "$root_partuuid" ]]; then
+    printf 'console=tty1 root=PARTUUID=%s rw rootwait' "$root_partuuid"
+  else
+    printf 'console=tty1 root=PARTUUID=%%U/PARTNROFF=1 rw rootwait'
+  fi
+}
+
+RESOLVED_CMDLINE="$(resolve_cmdline)"
+if [[ -z "$RESOLVED_CMDLINE" ]]; then
+  echo "ERROR: Resolved kernel command line is empty." >&2
+  exit 1
+fi
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+
+printf '%s\n' "$RESOLVED_CMDLINE" > "$tmpdir/cmdline"
+dd if=/dev/zero of="$tmpdir/bootloader.bin" bs=512 count=1 status=none
+
+echo "==> Packing ChromeOS kernel image ($KPART_IMAGE)..."
+echo "    Cmdline: $RESOLVED_CMDLINE"
+
+"${VBUTIL_CMD[@]}" \
+  --pack "$KPART_IMAGE" \
+  --keyblock "$KEYBLOCK" \
+  --signprivate "$SIGNPRIVATE" \
+  --version 1 \
+  --arch arm \
+  --vmlinuz "$FIT_IMAGE" \
+  --bootloader "$tmpdir/bootloader.bin" \
+  --config "$tmpdir/cmdline"
+
+"${VBUTIL_CMD[@]}" --verify "$KPART_IMAGE" >/dev/null
+echo "==> Verified $KPART_IMAGE ($(stat -c %s "$KPART_IMAGE") bytes)"
+
+if [[ "$AUTO_FLASH" != "yes" ]]; then
+  echo "==> AUTO_FLASH is disabled in $CONF_FILE; skipping partition flash."
+  exit 0
+fi
+
+# Never flash disks from inside a chroot or container
+is_chroot_or_container() {
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    if systemd-detect-virt --chroot --quiet 2>/dev/null || systemd-detect-virt --container --quiet 2>/dev/null; then
+      return 0
+    fi
+  fi
+  if [[ -r /proc/1/root/. ]] && [[ "$(stat -c '%d:%i' /)" != "$(stat -c '%d:%i' /proc/1/root/.)" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+if is_chroot_or_container; then
+  echo "==> Running inside chroot/container; skipping automatic kernel partition flash."
+  echo "    Flash $KPART_IMAGE manually to your ChromeOS kernel partition."
+  exit 0
+fi
+
+detect_kernel_part() {
+  local root_src root_dev pkname disk root_partnum
+  root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+  root_dev="${root_src%%\[*}"
+
+  if [[ ! -b "$root_dev" ]]; then
+    return 1
+  fi
+
+  pkname="$(lsblk -no PKNAME "$root_dev" 2>/dev/null || true)"
+  if [[ -z "$pkname" ]]; then
+    return 1
+  fi
+  disk="/dev/$pkname"
+  root_partnum="$(lsblk -no PARTN "$root_dev" 2>/dev/null || true)"
+
+  local matches=()
+  local name parttype partn
+  while read -r name parttype partn; do
+    if [[ "${parttype,,}" == "$CROS_KERN_GUID" ]]; then
+      matches+=("$name")
+      # Prefer the ChromeOS kernel partition immediately preceding rootfs
+      if [[ -n "$root_partnum" && -n "$partn" && "$partn" -eq $((root_partnum - 1)) ]]; then
+        printf '%s\n' "$name"
+        return 0
+      fi
+    fi
+  done < <(lsblk -nrpo NAME,PARTTYPE,PARTN "$disk" 2>/dev/null)
+
+  if [[ "${#matches[@]}" -eq 1 ]]; then
+    printf '%s\n' "${matches[0]}"
+    return 0
+  fi
+
+  return 1
+}
+
+if [[ -z "$KERNEL_PART" ]]; then
+  if ! KERNEL_PART="$(detect_kernel_part)"; then
+    echo "WARNING: Could not uniquely determine ChromeOS kernel partition." >&2
+    echo "         Set KERNEL_PART in $CONF_FILE and run 'krane-kernel-flash' manually," >&2
+    echo "         or flash $KPART_IMAGE via dd." >&2
+    exit 0
+  fi
+fi
+
+if [[ ! -b "$KERNEL_PART" ]]; then
+  echo "ERROR: Target kernel partition '$KERNEL_PART' is not a block device." >&2
+  exit 1
+fi
+
+target_parttype="$(lsblk -no PARTTYPE "$KERNEL_PART" 2>/dev/null || true)"
+if [[ "${target_parttype,,}" != "$CROS_KERN_GUID" ]]; then
+  echo "ERROR: '$KERNEL_PART' has PARTTYPE '${target_parttype:-unknown}', expected ChromeOS kernel ($CROS_KERN_GUID)." >&2
+  echo "       Refusing to overwrite non-kernel partition." >&2
+  exit 1
+fi
+
+kpart_size="$(stat -c %s "$KPART_IMAGE")"
+part_size="$(blockdev --getsize64 "$KERNEL_PART")"
+if (( kpart_size > part_size )); then
+  echo "ERROR: $KPART_IMAGE ($kpart_size bytes) exceeds size of $KERNEL_PART ($part_size bytes)." >&2
+  exit 1
+fi
+
+echo "==> Flashing $KPART_IMAGE to $KERNEL_PART..."
+dd if="$KPART_IMAGE" of="$KERNEL_PART" bs=4M conv=fsync status=none
+
+if command -v cgpt >/dev/null 2>&1; then
+  kpart_disk="$(lsblk -no PKNAME "$KERNEL_PART" 2>/dev/null || true)"
+  kpart_num="$(lsblk -no PARTN "$KERNEL_PART" 2>/dev/null || true)"
+  if [[ -n "$kpart_disk" && -n "$kpart_num" ]]; then
+    cgpt add -i "$kpart_num" -P 1 -T 1 -S 1 "/dev/$kpart_disk"
+    echo "==> Marked $KERNEL_PART active via cgpt (P=1, T=1, S=1)"
+  fi
+fi
+
+echo "==> Kernel update complete."

@@ -41,7 +41,7 @@ source=("https://github.com/sykum/linux/archive/refs/heads/krane-7.3.zip"
         'kernel.its'
         'krane-kernel.conf'
         'krane-kernel-flash')
-sha256sums=('4e5b55203751de16ff3a293d30cd7700269a8107ca49330ec3ab71521d1fa45c'
+sha256sums=('b5068396ea12931a1a62b32b34db493c6fda857539b3708d0b0b6871df3769d6'
             '13e6537d34fe16147a80f1d77e9b33a31a9b69923db30c676065cb64d8a80369'
             '49f68dca2e400673517d1b794dd48466272258fb2ceefe805b8485c655d6e37c'
             'b93db5907c58e12d40c4ec518e68eb366fb338875d32e15e78e331c1a90745af'

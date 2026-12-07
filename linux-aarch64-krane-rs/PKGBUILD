@@ -1,0 +1,204 @@
+# / AArch64 multi-platform
+# Maintainer: Kevin Mihelich <kevin@archlinuxarm.org>
+# Maintainer: graysky <therealgraysky AT proton DOT me>
+
+buildarch=8
+
+pkgbase=linux-aarch64-krane-rs
+pkgname=(
+  "${pkgbase}"
+  "${pkgbase}-headers"
+)
+pkgver=7.3.8
+pkgrel=1
+_srcname=linux-krane-7.3
+_kernelname=${pkgbase#linux}
+_desc="AArch64 MediaTek MT8183 Google Krane (Lenovo IdeaPad Duet)"
+arch=('aarch64')
+url="https://www.kernel.org/"
+license=('GPL-2.0-only')
+makedepends=(
+  'bc'
+  'cpio'
+  'dtc'
+  'gettext'
+  'git'
+  'inetutils'
+  'kmod'
+  'libelf'
+  'lz4'
+  'openssl'
+  'perl'
+  'python'
+  'tar'
+  'uboot-tools'
+  'xz'
+  'zstd'
+)
+options=('!strip')
+source=("https://github.com/sykum/linux/archive/refs/heads/krane-7.3.zip"
+        'config'
+        'kernel.its'
+        'krane-kernel.conf'
+        'krane-kernel-flash')
+sha256sums=('4e5b55203751de16ff3a293d30cd7700269a8107ca49330ec3ab71521d1fa45c'
+            'f1933d8421bc34307307424f4571a6de7d9fb0e30f364ecd020d971db4e263f3'
+            '49f68dca2e400673517d1b794dd48466272258fb2ceefe805b8485c655d6e37c'
+            'b93db5907c58e12d40c4ec518e68eb366fb338875d32e15e78e331c1a90745af'
+            '432e6a7d7c194ec200b68b2bcce3716f58ab0f7b68d36be1758c279b7c5d1f8a')
+
+prepare() {
+  cd "${_srcname}"
+
+  echo "Setting version..."
+  echo "-$pkgrel" > localversion.10-pkgrel
+  echo "${pkgbase#linux}" > localversion.20-pkgname
+
+  local src
+  for src in "${source[@]}"; do
+    src="${src%%::*}"
+    src="${src##*/}"
+    [[ $src = *.patch ]] || continue
+    echo "Applying patch $src..."
+    patch -Np1 < "../$src"
+  done
+
+  echo "Setting config..."
+  if [[ -s "${srcdir}/config" ]]; then
+    cp "${srcdir}/config" ./.config
+    make olddefconfig
+    diff -u "${srcdir}/config" .config || :
+  else
+    make defconfig
+  fi
+
+  make -s kernelrelease > version
+  echo "Prepared $pkgbase version $(<version)"
+}
+
+build() {
+  cd "${_srcname}"
+
+  unset LDFLAGS
+  make ${MAKEFLAGS} Image Image.lz4 modules
+  make ${MAKEFLAGS} DTC_FLAGS="-@" dtbs
+
+  cp "${srcdir}/kernel.its" ./kernel.its
+  mkimage -D "-I dts -O dtb -p 2048" -f kernel.its arch/arm64/boot/vmlinux.uimg
+}
+
+package_linux-aarch64-krane-rs() {
+  pkgdesc="The Linux Kernel and modules - ${_desc}"
+  depends=(
+    'coreutils'
+    'kmod'
+    'util-linux'
+  )
+  optdepends=(
+    'linux-firmware: firmware images needed for some devices'
+    'vboot-utils: sign and flash ChromeOS kernel partitions (vbutil_kernel/futility, cgpt)'
+    'wireless-regdb: to set the correct wireless channels of your country'
+  )
+  provides=(
+    "linux=${pkgver}"
+    'KSMBD-MODULE'
+    'VIRTUALBOX-GUEST-MODULES'
+    'WIREGUARD-MODULE'
+  )
+  conflicts=('linux')
+  backup=('etc/krane-kernel.conf')
+  install=${pkgname}.install
+
+  cd "${_srcname}"
+  local kernver="$(<version)"
+  local modulesdir="$pkgdir/usr/lib/modules/$kernver"
+
+  echo "Installing boot images, FIT image, and dtbs..."
+  install -Dm644 arch/arm64/boot/Image "$modulesdir/vmlinuz"
+  install -Dm644 arch/arm64/boot/Image.lz4 "$pkgdir/boot/Image.lz4"
+  install -Dm644 arch/arm64/boot/vmlinux.uimg "$pkgdir/boot/vmlinux.uimg"
+
+  # Used by depmod/tools to identify the kernel
+  echo "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+
+  echo "Installing DTBs..."
+  make INSTALL_DTBS_PATH="${pkgdir}/boot/dtbs" dtbs_install
+
+  echo "Installing modules..."
+  ZSTD_CLEVEL=19 make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install
+
+  # remove build link
+  rm -f "$modulesdir"/build
+
+  echo "Installing ChromeOS kernel flash helper and configuration..."
+  install -Dm755 "${srcdir}/krane-kernel-flash" "$pkgdir/usr/bin/krane-kernel-flash"
+  install -Dm644 "${srcdir}/krane-kernel.conf" "$pkgdir/etc/krane-kernel.conf"
+}
+
+package_linux-aarch64-krane-rs-headers() {
+  pkgdesc="Header files and scripts for building modules for linux kernel - ${_desc}"
+  provides=("linux-headers=${pkgver}")
+  conflicts=('linux-headers')
+
+  cd "${_srcname}"
+  local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
+
+  echo "Installing build files..."
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux
+  install -Dt "$builddir/kernel" -m644 kernel/Makefile
+  install -Dt "$builddir/arch/arm64" -m644 arch/arm64/Makefile
+  cp -t "$builddir" -a scripts
+
+  if [[ -f tools/objtool/objtool ]]; then
+    install -Dt "$builddir/tools/objtool" -m755 tools/objtool/objtool
+  fi
+  if [[ -f tools/bpf/resolve_btfids/resolve_btfids ]]; then
+    install -Dt "$builddir/tools/bpf/resolve_btfids" -m755 tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  echo "Installing headers..."
+  cp -t "$builddir" -a include
+  cp -t "$builddir/arch/arm64" -a arch/arm64/include
+  install -Dt "$builddir/arch/arm64/kernel" -m644 arch/arm64/kernel/asm-offsets.s
+
+  echo "Installing KConfig files..."
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  echo "Removing unneeded architectures..."
+  local arch
+  for arch in "$builddir"/arch/*/; do
+    [[ $arch = */arm64/ ]] && continue
+    echo "Removing $(basename "$arch")"
+    rm -r "$arch"
+  done
+
+  echo "Removing broken symlinks..."
+  find -L "$builddir" -type l -printf 'Removing %P\n' -delete
+
+  echo "Removing loose objects..."
+  find "$builddir" -type f -name '*.o' -printf 'Removing %P\n' -delete
+
+  echo "Stripping build tools..."
+  local file
+  while read -rd '' file; do
+    case "$(file -bi "$file")" in
+      application/x-sharedlib\;*)      # Libraries (.so)
+        strip -v $STRIP_SHARED "$file" ;;
+      application/x-archive\;*)        # Libraries (.a)
+        strip -v $STRIP_STATIC "$file" ;;
+      application/x-executable\;*)     # Binaries
+        strip -v $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) # Relocatable binaries
+        strip -v $STRIP_SHARED "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+
+  echo "Stripping vmlinux..."
+  strip -v $STRIP_STATIC "$builddir/vmlinux"
+
+  echo "Adding symlink..."
+  mkdir -p "$pkgdir/usr/src"
+  ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
+}

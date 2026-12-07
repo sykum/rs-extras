@@ -1,0 +1,51 @@
+/dts-v1/;
+
+/ {
+    description = "Chrome OS kernel image with FDT blobs for Google Krane (MT8183)";
+    #address-cells = <1>;
+
+    images {
+        kernel-1 {
+            description = "Linux kernel";
+            data = /incbin/("arch/arm64/boot/Image.lz4");
+            type = "kernel_noload";
+            arch = "arm64";
+            os = "linux";
+            compression = "lz4";
+            load = <0>;
+            entry = <0>;
+        };
+        fdt-krane-sku0 {
+            description = "mt8183-kukui-krane-sku0.dtb";
+            data = /incbin/("arch/arm64/boot/dts/mediatek/mt8183-kukui-krane-sku0.dtb");
+            type = "flat_dt";
+            arch = "arm64";
+            compression = "none";
+            hash-1 {
+                algo = "sha1";
+            };
+        };
+        fdt-krane-sku176 {
+            description = "mt8183-kukui-krane-sku176.dtb";
+            data = /incbin/("arch/arm64/boot/dts/mediatek/mt8183-kukui-krane-sku176.dtb");
+            type = "flat_dt";
+            arch = "arm64";
+            compression = "none";
+            hash-1 {
+                algo = "sha1";
+            };
+        };
+    };
+
+    configurations {
+        default = "conf-krane-sku176";
+        conf-krane-sku0 {
+            kernel = "kernel-1";
+            fdt = "fdt-krane-sku0";
+        };
+        conf-krane-sku176 {
+            kernel = "kernel-1";
+            fdt = "fdt-krane-sku176";
+        };
+    };
+};

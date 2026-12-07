@@ -1,6 +1,6 @@
 pkgbase = qcom-va-driver
 	pkgdesc = VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding and H.264/HEVC encoding
-	pkgver = 1.1.1
+	pkgver = 1.2.0
 	pkgrel = 1
 	url = https://github.com/radxa-pkg/qcom-va-driver
 	arch = aarch64
@@ -23,11 +23,11 @@ pkgbase = qcom-va-driver
 	depends = mesa
 	depends = vulkan-freedreno
 	depends = vulkan-icd-loader
-	provides = libva-v4l2=1.1.1
+	provides = libva-v4l2=1.2.0
 	conflicts = libva-v4l2
 	replaces = libva-v4l2
 	options = !strip
-	source = qcom-va-driver::git+https://github.com/radxa-pkg/qcom-va-driver.git#tag=v1.1.1
-	sha256sums = 690114f9bb56053c25e9311a054280b1d2abc60305a3bc9cdd5500b880c6707e
+	source = qcom-va-driver::git+https://github.com/radxa-pkg/qcom-va-driver.git#tag=v1.2.0
+	sha256sums = 4654cdb1446e841e65eb6b0b8dbba17aae1b15b20bb293bfa2fef39e240ecd7b
 
 pkgname = qcom-va-driver

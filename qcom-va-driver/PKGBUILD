@@ -2,7 +2,7 @@
 # Contributor: radxa
 
 pkgname=qcom-va-driver
-pkgver=1.1.1
+pkgver=1.2.0
 pkgrel=1
 pkgdesc='VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding and H.264/HEVC encoding'
 arch=('aarch64')
@@ -35,7 +35,7 @@ makedepends=(
 # Native strip cannot process the Hexagon DSP skeleton.
 options=('!strip')
 source=("$pkgname::git+https://github.com/radxa-pkg/qcom-va-driver.git#tag=v$pkgver")
-sha256sums=('690114f9bb56053c25e9311a054280b1d2abc60305a3bc9cdd5500b880c6707e')
+sha256sums=('4654cdb1446e841e65eb6b0b8dbba17aae1b15b20bb293bfa2fef39e240ecd7b')
 
 prepare() {
     cd "$pkgname"

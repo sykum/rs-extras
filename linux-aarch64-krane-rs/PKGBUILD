@@ -10,7 +10,7 @@ pkgname=(
   "${pkgbase}-headers"
 )
 pkgver=7.3.8
-pkgrel=1
+pkgrel=2
 _srcname=linux-krane-7.3
 _kernelname=${pkgbase#linux}
 _desc="AArch64 MediaTek MT8183 Google Krane (Lenovo IdeaPad Duet)"
@@ -43,7 +43,7 @@ source=("https://github.com/sykum/linux/archive/refs/heads/krane-7.3.zip"
         'krane-kernel-flash')
 sha256sums=('b5068396ea12931a1a62b32b34db493c6fda857539b3708d0b0b6871df3769d6'
             '13e6537d34fe16147a80f1d77e9b33a31a9b69923db30c676065cb64d8a80369'
-            '49f68dca2e400673517d1b794dd48466272258fb2ceefe805b8485c655d6e37c'
+            'eff705e50484ab1cd2d2107cd796787e1598c205220588ad9938c12ceed4ab99'
             'b93db5907c58e12d40c4ec518e68eb366fb338875d32e15e78e331c1a90745af'
             '432e6a7d7c194ec200b68b2bcce3716f58ab0f7b68d36be1758c279b7c5d1f8a')
 

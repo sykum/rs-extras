@@ -1,0 +1,21 @@
+pkgbase = vboot-utils
+	pkgdesc = Chromium OS verified boot utilities
+	pkgver = 160.16905
+	pkgrel = 1
+	url = https://chromium.googlesource.com/chromiumos/platform/vboot_reference
+	arch = aarch64
+	license = BSD-3-Clause
+	makedepends = git
+	makedepends = libyaml
+	depends = glibc
+	depends = libarchive
+	depends = libzip
+	depends = openssl
+	depends = util-linux-libs
+	provides = cgpt
+	conflicts = cgpt
+	options = !debug
+	source = git+https://chromium.googlesource.com/chromiumos/platform/vboot_reference#branch=release-R160-16905.B
+	sha256sums = SKIP
+
+pkgname = vboot-utils

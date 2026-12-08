@@ -1,0 +1,5 @@
+vboot_reference/
+pkg/
+src/
+*.tar.gz
+*.pkg.tar.*

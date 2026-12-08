@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+
+rm -rf pkg src *.pkg.tar.*
+
+updpkgsums
+makepkg --printsrcinfo > .SRCINFO
+MAKEFLAGS='-j12' makepkg -sc
+
+rm -rf pkg src

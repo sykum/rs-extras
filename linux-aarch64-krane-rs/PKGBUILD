@@ -80,7 +80,7 @@ build() {
   cd "${_srcname}"
 
   unset LDFLAGS
-  make ${MAKEFLAGS} Image Image.lz4 modules
+  make ${MAKEFLAGS} Image Image.lzma modules
   make ${MAKEFLAGS} DTC_FLAGS="-@" dtbs
 
   cp "${srcdir}/kernel.its" ./kernel.its
@@ -115,7 +115,7 @@ package_linux-aarch64-krane-rs() {
 
   echo "Installing boot images, FIT image, and dtbs..."
   install -Dm644 arch/arm64/boot/Image "$modulesdir/vmlinuz"
-  install -Dm644 arch/arm64/boot/Image.lz4 "$pkgdir/boot/Image.lz4"
+  install -Dm644 arch/arm64/boot/Image.lzma "$pkgdir/boot/Image.lzma"
   install -Dm644 arch/arm64/boot/vmlinux.uimg "$pkgdir/boot/vmlinux.uimg"
 
   # Used by depmod/tools to identify the kernel

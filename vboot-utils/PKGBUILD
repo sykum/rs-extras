@@ -1,0 +1,37 @@
+# Maintainer: Richard Seidt <r.seidt@gmail.com>
+
+pkgname=vboot-utils
+pkgver=160.16905
+_tag=release-R${pkgver/\./-}.B
+pkgrel=1
+pkgdesc='Chromium OS verified boot utilities'
+arch=('aarch64')
+url='https://chromium.googlesource.com/chromiumos/platform/vboot_reference'
+license=('BSD-3-Clause')
+depends=(
+  'glibc'
+  'libarchive'
+  'libzip'
+  'openssl'
+  'util-linux-libs'
+)
+makedepends=(
+  'git'
+  'libyaml'
+)
+provides=('cgpt')
+conflicts=('cgpt')
+options=('!debug')
+source=("git+https://chromium.googlesource.com/chromiumos/platform/vboot_reference#branch=${_tag}")
+sha256sums=('SKIP')
+
+build() {
+  cd vboot_reference
+  make all WERROR= USE_FLASHROM=0
+}
+
+package() {
+  cd vboot_reference
+  make install devkeys_install DESTDIR="$pkgdir" WERROR= USE_FLASHROM=0
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

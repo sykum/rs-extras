@@ -1,13 +1,17 @@
 #!/bin/bash
-rm -rf pkg src *.pkg.tar.xz *.zip *.zip.part
+set -euo pipefail
+
+rm -rf pkg src *.pkg.tar.xz *.pkg.tar.zst *.zip *.zip.part
 
 updpkgsums
 MAKEFLAGS='-j12' makepkg --nobuild
 cp src/linux-*/.config config
 
 updpkgsums
-git add PKGBUILD config kernel.its krane-kernel.conf krane-kernel-flash linux-aarch64-krane-rs.install clean-build
-git commit -m "chore: update config, pkg, sums"
+git add PKGBUILD config
+if ! git diff --cached --quiet; then
+  git commit -m "chore: update config, pkg, sums"
+fi
 MAKEFLAGS='-j12' makepkg
 
 rm -rf pkg src *.zip *.zip.part

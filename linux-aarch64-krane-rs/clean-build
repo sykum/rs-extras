@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-rm -rf pkg src *.pkg.tar.xz *.pkg.tar.zst *.zip *.zip.part
+rm -rf pkg src *.pkg.tar.xz *.pkg.tar.zst
 
 updpkgsums
 MAKEFLAGS='-j12' makepkg --nobuild
@@ -14,4 +14,4 @@ if ! git diff --cached --quiet; then
 fi
 MAKEFLAGS='-j12' makepkg
 
-rm -rf pkg src *.zip *.zip.part
+rm -rf pkg src

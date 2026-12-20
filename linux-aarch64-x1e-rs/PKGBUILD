@@ -36,10 +36,11 @@ makedepends=(
 options=('!strip')
 source=('config'
         'linux.preset')
-sha256sums=('8d476060a4aa31324bea060c3ff5c69a0f203c2e71fb3c960597e7b3d7bcba39'
+sha256sums=('fb98f4a97bafa3bcf977e760ab2477a969cbb06b9c1391f0d8c2bcb741c94052'
             '3ef737ce197944b3971b7b2e6553ee76d2116e26d0d86eea2690b80a3ff3ca3e')
 
 prepare() {
+  export LOCALVERSION=""
   if [[ ! -d "${_srcname}" ]]; then
     git clone --depth=1 --single-branch --branch x1e-7.3 https://github.com/sykum/linux.git "${_srcname}"
   fi
@@ -73,6 +74,7 @@ prepare() {
 }
 
 build() {
+  export LOCALVERSION=""
   cd "${_srcname}"
 
   unset LDFLAGS
@@ -81,6 +83,7 @@ build() {
 }
 
 package_linux-aarch64-x1e-rs() {
+  export LOCALVERSION=""
   pkgdesc="The Linux Kernel and modules - ${_desc}"
   depends=(
     'coreutils'

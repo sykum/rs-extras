@@ -1,5 +1,7 @@
 #!/bin/bash
-rm -rf pkg src *.pkg.tar.xz *.zip *.zip.part
+set -euo pipefail
+
+rm -rf pkg src *.pkg.tar.xz *.pkg.tar.zst
 
 updpkgsums
 MAKEFLAGS='-j12' makepkg --nobuild
@@ -7,7 +9,9 @@ cp src/linux-*/.config config
 
 updpkgsums
 git add PKGBUILD config
-git commit -m "chore: update config, pkg, sums"
+if ! git diff --cached --quiet; then
+  git commit -m "chore: update config, pkg, sums"
+fi
 MAKEFLAGS='-j12' makepkg
 
-rm -rf pkg src *.zip *.zip.part
+rm -rf pkg src

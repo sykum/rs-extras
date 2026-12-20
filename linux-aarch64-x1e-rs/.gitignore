@@ -1,4 +1,6 @@
 pkg/
 src/
 linux-*.tar.xz
+linux-*.tar.zst
 *.pkg.tar.xz
+*.pkg.tar.zst

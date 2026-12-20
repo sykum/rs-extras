@@ -10,7 +10,7 @@ pkgname=(
   "${pkgbase}-headers"
 )
 pkgver=7.3.10
-pkgrel=1
+pkgrel=2
 _srcname=linux-krane-7.3
 _kernelname=${pkgbase#linux}
 _desc="AArch64 MediaTek MT8183 Google Krane (Lenovo IdeaPad Duet)"

@@ -10,7 +10,7 @@ pkgname=(
   "${pkgbase}-headers"
 )
 pkgver=7.3.10
-pkgrel=1
+pkgrel=2
 _srcname=linux-x1e-7.3 #${pkgver}
 _kernelname=${pkgbase#linux}
 _desc="AArch64 Qualcomm Snapdragon X Elite (x1e)"

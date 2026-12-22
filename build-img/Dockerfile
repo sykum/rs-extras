@@ -2,101 +2,52 @@
 
 FROM alpine:3 AS rootfs-stage
 
-# install packages
+ARG BOOTSTRAP_URL="https://arch-linux-repo.drzee.net/arch/tarballs/os/aarch64/archlinux-bootstrap-latest-aarch64.tar.zst"
+
 RUN \
   apk add --no-cache \
-    bash \
     curl \
-    jq \
-    tzdata \
-    xz
-
-# grab latest rootfs
-RUN \
-  echo "**** download/extract rootfs ****" && \
-  curl -o \
-    /rootfs.tar.xz -L \
-    http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz && \
-  mkdir /root-out && \
-  tar xf \
-    /rootfs.tar.xz -C \
-    /root-out
-
-# pacstrap stage
-FROM scratch AS pacstrap-stage
-COPY --from=rootfs-stage /root-out/ /
-
-RUN \
-  mkdir -m 0755 -p \
-    /root-out/var/{cache/pacman/pkg,lib/pacman,log} \
-    /root-out/{dev,run,etc} && \
-  mkdir -m 1777 -p \
-    /root-out/tmp && \
-  mkdir -m 0555 -p \
-    /root-out/{sys,proc} && \
-  sed -i 's/DownloadUser = alpm//g' /etc/pacman.conf && \
-  pacman-key --init && \
-  pacman-key --populate archlinuxarm && \
-  pacman -r /root-out -Sy --noconfirm \
-    archlinuxarm-keyring \
-    bash \
-    busybox \
-    catatonit \
-    coreutils \
-    inetutils \
-    curl \
-    findutils \
-    gawk \
-    grep \
-    gzip \
-    jq \
-    less \
-    netcat \
-    pacman \
-    procps-ng \
-    sed \
-    shadow \
     tar \
-    tzdata \
-    util-linux \
-    which && \
-  cp -a /etc/pacman.conf /root-out/etc/pacman.conf && \
-  cp -a /etc/pacman.d/mirrorlist /root-out/etc/pacman.d/mirrorlist && \
-  cp -a /etc/pacman.d/gnupg /root-out/etc/pacman.d/gnupg && \
-  rm /root-out/var/lib/pacman/sync/*
+    zstd
+
+RUN \
+  echo "**** download/extract bootstrap rootfs ****" && \
+  curl -fsSL -o /rootfs.tar.zst "${BOOTSTRAP_URL}" && \
+  mkdir /extract && \
+  tar --zstd -xf /rootfs.tar.zst -C /extract && \
+  if [ -d /extract/root.aarch64 ]; then \
+    mv /extract/root.aarch64 /root-out ; \
+  else \
+    mv /extract /root-out ; \
+  fi && \
+  rm -rf /extract /rootfs.tar.zst
 
 # runtime stage
 FROM scratch
-COPY --from=pacstrap-stage /root-out/ /
+COPY --from=rootfs-stage /root-out/ /
 
-# environment variables
-ENV PS1="$(whoami)@$(hostname):$(pwd)\\$ " \
-  HOME="/root" \
-  TERM="xterm"
+ENV TERM="xterm"
 
 RUN \
-  echo "**** configure pacman ****" && \
-  locale-gen && \
   echo "**** configure locale ****" && \
   echo "en_US.UTF-8 UTF-8" > /etc/locale.gen && \
   locale-gen && \
-  echo "**** cleanup ****" && \
-  chmod 755 \
-    /etc \
-    /usr \
-    /usr/bin && \
-  rm -rf \
-    /tmp/* \
-    /var/cache/pacman/pkg/* \
-    /var/lib/pacman/sync/*
-
-RUN \
+  echo "**** configure pacman ****" && \
+  sed -i 's/^DownloadUser = alpm/#DownloadUser = alpm/' /etc/pacman.conf && \
+  sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf && \
+  echo "**** initialize pacman keyring ****" && \
+  pacman-key --init && \
+  pacman-key --populate archlinux && \
   echo "**** install build dependencies ****" && \
-  pacman -Sy --noconfirm base-devel devtools && \
+  pacman -Syu --noconfirm base-devel ccache devtools git sudo && \
+  echo "**** create builder user ****" && \
   useradd -m -G wheel builder && \
-  echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+  echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder && \
+  echo "**** cleanup ****" && \
+  rm -rf /var/cache/pacman/pkg/* /tmp/*
 
 USER builder
+ENV HOME="/home/builder"
 WORKDIR /home/builder
 
 ENTRYPOINT ["/bin/bash"]

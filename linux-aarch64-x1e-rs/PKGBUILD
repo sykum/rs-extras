@@ -39,7 +39,7 @@ makedepends=(
 options=('!strip')
 source=('config'
         'linux.preset')
-sha256sums=('fb98f4a97bafa3bcf977e760ab2477a969cbb06b9c1391f0d8c2bcb741c94052'
+sha256sums=('906a2a8beeb0507a594a79ead3ad78ca1e404642845c09ef0e5ff8b3b5611761'
             '3ef737ce197944b3971b7b2e6553ee76d2116e26d0d86eea2690b80a3ff3ca3e')
 
 _fetch_src() {

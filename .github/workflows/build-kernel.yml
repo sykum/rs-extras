@@ -163,9 +163,13 @@ jobs:
             gh release create "${RELEASE_TAG}" --title "${RELEASE_TAG}" --notes "Automated rolling edge repository"
           fi
 
-          # Fetch existing DB archives if present
-          gh release download "${RELEASE_TAG}" -p "rs-extras.db.tar.xz" -D db --clobber || true
-          gh release download "${RELEASE_TAG}" -p "rs-extras.files.tar.xz" -D db --clobber || true
+          # Fetch existing DB archives if present (fall back to rs-extras.db from legacy update-repo)
+          if ! gh release download "${RELEASE_TAG}" -p "rs-extras.db.tar.xz" -D db --clobber 2>/dev/null; then
+            if gh release download "${RELEASE_TAG}" -p "rs-extras.db" -D db --clobber 2>/dev/null; then
+              mv db/rs-extras.db db/rs-extras.db.tar.xz
+            fi
+          fi
+          gh release download "${RELEASE_TAG}" -p "rs-extras.files.tar.xz" -D db --clobber 2>/dev/null || true
 
           # Update pacman DB using repo-add from build-img
           docker run --rm \
@@ -183,3 +187,17 @@ jobs:
             db/rs-extras.files \
             db/rs-extras.files.tar.xz \
             --clobber
+
+          # Remove obsolete package assets no longer referenced in rs-extras.db
+          tar --xz -xOf db/rs-extras.db.tar.xz --wildcards '*/desc' \
+            | awk '/^%FILENAME%$/ {getline; print}' | sort -u > db/active-pkgs.txt
+
+          if [[ -s db/active-pkgs.txt ]]; then
+            gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' \
+              | grep '\.pkg\.tar\.' | sort -u > db/release-pkgs.txt || true
+            while IFS= read -r old_asset; do
+              [[ -z "${old_asset}" ]] && continue
+              echo "Deleting obsolete asset: ${old_asset}"
+              gh release delete-asset "${RELEASE_TAG}" "${old_asset}" --yes
+            done < <(comm -23 db/release-pkgs.txt db/active-pkgs.txt)
+          fi

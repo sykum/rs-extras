@@ -3,6 +3,7 @@
 FROM alpine:3 AS rootfs-stage
 
 ARG BOOTSTRAP_URL="https://arch-linux-repo.drzee.net/arch/tarballs/os/aarch64/archlinux-bootstrap-latest-aarch64.tar.zst"
+ARG REPO_KEY_URL="https://arch-linux-repo.drzee.net/arch/extra/os/aarch64/public.key"
 
 RUN \
   apk add --no-cache \
@@ -20,7 +21,8 @@ RUN \
   else \
     mv /extract /root-out ; \
   fi && \
-  rm -rf /extract /rootfs.tar.zst
+  rm -rf /extract /rootfs.tar.zst && \
+  curl -fsSL -o /root-out/tmp/drzee.key "${REPO_KEY_URL}"
 
 # runtime stage
 FROM scratch
@@ -38,6 +40,8 @@ RUN \
   echo "**** initialize pacman keyring ****" && \
   pacman-key --init && \
   pacman-key --populate archlinux && \
+  pacman-key --add /tmp/drzee.key && \
+  pacman-key --lsign-key "$(gpg --show-keys --with-colons /tmp/drzee.key | awk -F: '/^fpr:/ {print $10; exit}')" && \
   echo "**** install build dependencies ****" && \
   pacman -Syu --noconfirm base-devel ccache devtools git sudo && \
   echo "**** create builder user ****" && \

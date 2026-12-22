@@ -122,9 +122,24 @@ jobs:
             if [[ -n '${KERNEL_GIT_BRANCH}' ]]; then export KERNEL_GIT_BRANCH='${KERNEL_GIT_BRANCH}'; fi
             if [[ -n '${KERNEL_GIT_REF}' ]]; then export KERNEL_GIT_REF='${KERNEL_GIT_REF}'; fi
             cd '${GITHUB_WORKSPACE}/${PKG}'
-            makepkg --syncdeps --noconfirm --clean
+            makepkg --syncdeps --noconfirm
             ccache -s || true
           "
+
+          # Capture updated .config if olddefconfig changed it
+          NEW_CFG="$(find "${GITHUB_WORKSPACE}/${PKG}/src" -maxdepth 2 -name .config -print -quit)"
+          if [[ -n "${NEW_CFG}" ]] && ! cmp -s "${NEW_CFG}" "${GITHUB_WORKSPACE}/${PKG}/config"; then
+            echo "Config updated after olddefconfig for ${PKG}"
+            mkdir -p "${GITHUB_WORKSPACE}/config-updates/${PKG}"
+            cp "${NEW_CFG}" "${GITHUB_WORKSPACE}/config-updates/${PKG}/config"
+          fi
+
+      - name: Upload updated config artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: config-${{ matrix.package }}
+          path: config-updates/${{ matrix.package }}/config
+          if-no-files-found: ignore
 
       - name: Upload built package artifacts
         uses: actions/upload-artifact@v6
@@ -145,12 +160,25 @@ jobs:
       RELEASE_TAG: edge
       BUILD_IMG: ghcr.io/${{ github.repository }}/build-img:latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
       - name: Download built package artifacts
         uses: actions/download-artifact@v8
         with:
           pattern: pkg-*
           path: incoming
           merge-multiple: true
+
+      - name: Download updated config artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: config-*
+          path: config-updates
+          merge-multiple: false
+        continue-on-error: true
 
       - name: Update edge release and pacman database
         shell: bash
@@ -200,4 +228,38 @@ jobs:
               echo "Deleting obsolete asset: ${old_asset}"
               gh release delete-asset "${RELEASE_TAG}" "${old_asset}" --yes
             done < <(comm -23 db/release-pkgs.txt db/active-pkgs.txt)
+          fi
+
+      - name: Commit updated kernel configs and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHANGED=0
+          for cfg_dir in config-updates/config-*; do
+            [[ -d "${cfg_dir}" ]] || continue
+            PKG="${cfg_dir#config-updates/config-}"
+            NEW_CFG="${cfg_dir}/config"
+            [[ -f "${NEW_CFG}" && -f "${PKG}/config" && -f "${PKG}/PKGBUILD" ]] || continue
+
+            OLD_SUM="$(sha256sum "${PKG}/config" | awk '{print $1}')"
+            NEW_SUM="$(sha256sum "${NEW_CFG}" | awk '{print $1}')"
+            if [[ "${OLD_SUM}" == "${NEW_SUM}" ]]; then
+              continue
+            fi
+
+            echo "Updating ${PKG}/config and sha256sums (${OLD_SUM} -> ${NEW_SUM})"
+            cp "${NEW_CFG}" "${PKG}/config"
+            sed -i "s/${OLD_SUM}/${NEW_SUM}/" "${PKG}/PKGBUILD"
+            git add "${PKG}/config" "${PKG}/PKGBUILD"
+            CHANGED=1
+          done
+
+          if [[ "${CHANGED}" == "1" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore: update kernel config and checksums [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "No config updates to commit."
           fi

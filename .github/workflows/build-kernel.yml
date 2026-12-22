@@ -1,0 +1,185 @@
+name: Build Kernel Packages (ARM64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Which kernel package to build
+        type: choice
+        default: all
+        options:
+          - all
+          - linux-aarch64-x1e-rs
+          - linux-aarch64-krane-rs
+      kernel_branch:
+        description: Optional kernel branch override
+        type: string
+        required: false
+        default: ""
+      kernel_ref:
+        description: Optional commit SHA or tag to pin
+        type: string
+        required: false
+        default: ""
+      publish:
+        description: Upload packages and update edge release DB
+        type: boolean
+        default: true
+
+  repository_dispatch:
+    types:
+      - kernel-updated
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      packages: ${{ steps.resolve.outputs.packages }}
+      kernel_branch: ${{ steps.resolve.outputs.kernel_branch }}
+      kernel_ref: ${{ steps.resolve.outputs.kernel_ref }}
+      publish: ${{ steps.resolve.outputs.publish }}
+    steps:
+      - name: Resolve build matrix and inputs
+        id: resolve
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "repository_dispatch" ]]; then
+            PKG="${{ github.event.client_payload.package }}"
+            BRANCH="${{ github.event.client_payload.branch }}"
+            REF="${{ github.event.client_payload.ref }}"
+            PUBLISH="true"
+          else
+            PKG="${{ inputs.package }}"
+            BRANCH="${{ inputs.kernel_branch }}"
+            REF="${{ inputs.kernel_ref }}"
+            PUBLISH="${{ inputs.publish }}"
+          fi
+
+          case "${PKG}" in
+            all|"")
+              PACKAGES='["linux-aarch64-x1e-rs","linux-aarch64-krane-rs"]'
+              ;;
+            linux-aarch64-x1e-rs|linux-aarch64-krane-rs)
+              PACKAGES="[\"${PKG}\"]"
+              ;;
+            *)
+              echo "Unsupported package: ${PKG}" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "packages=${PACKAGES}" >> "${GITHUB_OUTPUT}"
+          echo "kernel_branch=${BRANCH}" >> "${GITHUB_OUTPUT}"
+          echo "kernel_ref=${REF}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${PUBLISH}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.prepare.outputs.packages) }}
+    container:
+      image: ghcr.io/${{ github.repository }}/build-img:latest
+      options: --user root
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.package }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ matrix.package }}-
+
+      - name: Build package with makepkg
+        env:
+          PKG: ${{ matrix.package }}
+          KERNEL_GIT_BRANCH: ${{ needs.prepare.outputs.kernel_branch }}
+          KERNEL_GIT_REF: ${{ needs.prepare.outputs.kernel_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/.ccache"
+          rm -f "${GITHUB_WORKSPACE}/${PKG}"/*.pkg.tar.*
+          chown -R builder:builder "${GITHUB_WORKSPACE}/${PKG}" "${GITHUB_WORKSPACE}/.ccache"
+
+          NPROC="$(nproc)"
+          su -s /bin/bash builder -c "
+            set -euo pipefail
+            export HOME=/home/builder
+            export CCACHE_DIR='${GITHUB_WORKSPACE}/.ccache'
+            export CCACHE_MAXSIZE=2G
+            export MAKEFLAGS='-j${NPROC}'
+            export USE_CCACHE=1
+            if [[ -n '${KERNEL_GIT_BRANCH}' ]]; then export KERNEL_GIT_BRANCH='${KERNEL_GIT_BRANCH}'; fi
+            if [[ -n '${KERNEL_GIT_REF}' ]]; then export KERNEL_GIT_REF='${KERNEL_GIT_REF}'; fi
+            cd '${GITHUB_WORKSPACE}/${PKG}'
+            makepkg --syncdeps --noconfirm --clean
+            ccache -s || true
+          "
+
+      - name: Upload built package artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: pkg-${{ matrix.package }}
+          path: ${{ matrix.package }}/*.pkg.tar.*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: release-edge
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: edge
+      BUILD_IMG: ghcr.io/${{ github.repository }}/build-img:latest
+    steps:
+      - name: Download built package artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: pkg-*
+          path: incoming
+          merge-multiple: true
+
+      - name: Update edge release and pacman database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p db
+
+          # Ensure release exists
+          if ! gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release create "${RELEASE_TAG}" --title "${RELEASE_TAG}" --notes "Automated rolling edge repository"
+          fi
+
+          # Fetch existing DB archives if present
+          gh release download "${RELEASE_TAG}" -p "rs-extras.db.tar.xz" -D db --clobber || true
+          gh release download "${RELEASE_TAG}" -p "rs-extras.files.tar.xz" -D db --clobber || true
+
+          # Update pacman DB using repo-add from build-img
+          docker run --rm \
+            --user root \
+            -v "${PWD}:/work" \
+            -w /work \
+            "${BUILD_IMG}" \
+            -c 'repo-add -R /work/db/rs-extras.db.tar.xz /work/incoming/*.pkg.tar.*'
+
+          # Upload new packages and refreshed DB files atomically (clobber)
+          gh release upload "${RELEASE_TAG}" \
+            incoming/*.pkg.tar.* \
+            db/rs-extras.db \
+            db/rs-extras.db.tar.xz \
+            db/rs-extras.files \
+            db/rs-extras.files.tar.xz \
+            --clobber

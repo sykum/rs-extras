@@ -9,9 +9,12 @@ pkgname=(
   "${pkgbase}"
   "${pkgbase}-headers"
 )
-pkgver=7.3.10
-pkgrel=2
-_srcname=linux-x1e-7.3 #${pkgver}
+pkgver=7.4.x
+pkgrel=1
+_giturl="${KERNEL_GIT_URL:-https://github.com/sykum/linux.git}"
+_gitbranch="${KERNEL_GIT_BRANCH:-x1e-7.4}"
+_gitref="${KERNEL_GIT_REF:-}"
+_srcname="linux-${_gitbranch//\//-}"
 _kernelname=${pkgbase#linux}
 _desc="AArch64 Qualcomm Snapdragon X Elite (x1e)"
 arch=('aarch64')
@@ -39,13 +42,37 @@ source=('config'
 sha256sums=('fb98f4a97bafa3bcf977e760ab2477a969cbb06b9c1391f0d8c2bcb741c94052'
             '3ef737ce197944b3971b7b2e6553ee76d2116e26d0d86eea2690b80a3ff3ca3e')
 
+_fetch_src() {
+  if [[ ! -d "${_srcname}" ]]; then
+    if [[ -n "${_gitref}" ]]; then
+      echo "Fetching pinned kernel ref ${_gitref} from ${_giturl}..." >&2
+      git init "${_srcname}" >&2
+      git -C "${_srcname}" remote add origin "${_giturl}" >&2
+      git -C "${_srcname}" fetch --depth=1 origin "${_gitref}" >&2
+      git -C "${_srcname}" checkout --detach FETCH_HEAD >&2
+    else
+      echo "Cloning kernel branch ${_gitbranch} from ${_giturl}..." >&2
+      git clone --depth=1 --single-branch --branch "${_gitbranch}" "${_giturl}" "${_srcname}" >&2
+    fi
+  fi
+}
+
+pkgver() {
+  _fetch_src
+  cd "${_srcname}"
+
+  local kver stamp
+  kver="$(make -s kernelversion | tr '-' '.')"
+  stamp="$(TZ=UTC git log -1 --format=%cd.g%h --date=format-local:%Y%m%d%H%M)"
+  printf '%s.%s\n' "${kver}" "${stamp}"
+}
+
 prepare() {
   export LOCALVERSION=""
-  if [[ ! -d "${_srcname}" ]]; then
-    git clone --depth=1 --single-branch --branch x1e-7.3 https://github.com/sykum/linux.git "${_srcname}"
-  fi
+  _fetch_src
 
   cd "${_srcname}"
+  echo "Using kernel commit $(git rev-parse --short HEAD)"
 
   echo "Setting version..."
   echo "-$pkgrel" > localversion.10-pkgrel
@@ -64,7 +91,9 @@ prepare() {
   if [[ -s "${srcdir}/config" ]]; then
     cp "${srcdir}/config" ./.config
     make olddefconfig
-    diff -u "${srcdir}/config" .config || :
+    if ! diff -u "${srcdir}/config" .config; then
+      echo "WARNING: .config differs from srcdir/config after olddefconfig"
+    fi
   else
     make defconfig
   fi
@@ -78,8 +107,14 @@ build() {
   cd "${_srcname}"
 
   unset LDFLAGS
-  make ${MAKEFLAGS} Image modules
-  make ${MAKEFLAGS} DTC_FLAGS="-@" dtbs
+  local -a _make_args=(${MAKEFLAGS})
+  if command -v ccache >/dev/null 2>&1 && [[ "${USE_CCACHE:-1}" != "0" ]]; then
+    echo "Using ccache..."
+    _make_args+=("CC=ccache ${CC:-gcc}")
+  fi
+
+  make "${_make_args[@]}" Image modules
+  make "${_make_args[@]}" DTC_FLAGS="-@" dtbs
 }
 
 package_linux-aarch64-x1e-rs() {
